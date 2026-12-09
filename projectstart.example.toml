@@ -1,0 +1,18 @@
+[daemon]
+port = 17891
+
+[zellij]
+binary = "zellij.exe"
+log_ratio = 65
+
+[[group]]
+name = "demo"
+delay_ms = 300
+
+[[project]]
+id = "demo_web"
+name = "Web"
+dir = 'C:\path\to\your\web-project'
+cmd = "npm run dev"
+port = 5173
+group = "demo"

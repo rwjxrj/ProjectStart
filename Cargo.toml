@@ -1,0 +1,25 @@
+[package]
+name = "projectstart"
+version = "0.1.0"
+edition = "2024"
+description = "Windows local project launcher with Job Object process management, embedded ConPTY terminal, and zellij layout integration"
+license = "MIT"
+repository = "https://github.com/rwjxrj/ProjectStart"
+readme = "README.md"
+
+[dependencies]
+clap = { version = "4.6.8", features = ["derive"] }
+eframe = "0.31.1"
+egui_term = { path = "vendor/egui_term" }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+rfd = "0.18.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.1"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1.34"
+
+
+
