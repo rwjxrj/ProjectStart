@@ -17,6 +17,7 @@ pub fn load(store: &dyn ConfigStore, path: Option<std::path::PathBuf>) -> Result
     let mut cfg = store
         .parse(&raw)
         .map_err(|e| format!("解析配置失败 {}: {e}", path.display()))?;
+    cfg.validate_shape().map_err(|e| format!("解析配置失败 {}: {e}", path.display()))?;
     cfg.source = path;
     Ok(cfg)
 }
@@ -31,10 +32,11 @@ pub fn validate(cfg: &Config) -> Result<(), String> {
     cfg.validate_with(|d| Path::new(d).is_dir())
 }
 
-/// `/reload` 用例：只重读文件、不校验（与旧行为一致），返回新配置和项目数。
+/// `/reload` 用例：重读并完整校验，失败时不替换内存配置。
 pub fn reload(store: &dyn ConfigStore, path: &Path) -> Result<(Config, usize), String> {
     let raw = store.read_text(path).map_err(|e| format!("读取配置失败: {e}"))?;
     let mut next = store.parse(&raw).map_err(|e| format!("解析配置失败: {e}"))?;
+    validate(&next).map_err(|e| format!("解析配置失败: {e}"))?;
     next.source = path.to_path_buf();
     let n = next.project.len();
     Ok((next, n))
@@ -46,4 +48,75 @@ pub fn default_path() -> std::path::PathBuf {
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("projectstart.toml")))
         .unwrap_or_else(|| std::path::Path::new("projectstart.toml").to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConfigStore, load, reload};
+    use crate::domain::config::{Config, Project};
+    use crate::infrastructure::config_store::FileStore;
+
+    #[test]
+    fn reload_validates_full_config_and_accepts_valid() {
+        let dir = std::env::temp_dir().join(format!("zj-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projectstart.toml");
+        let mut cfg = Config {
+            daemon: Default::default(),
+            zellij: Default::default(),
+            project: vec![Project {
+                id: "..\\evil".into(),
+                name: "bad".into(),
+                dir: dir.display().to_string(),
+                cmd: "echo x".into(),
+                port: None,
+                group: None,
+            }],
+            group: Vec::new(),
+            source: path.clone(),
+        };
+        FileStore.write(&cfg).unwrap();
+        let err = reload(&FileStore, &path).unwrap_err();
+        assert!(err.contains("解析配置失败"), "{err}");
+        assert!(err.contains("非法字符"), "{err}");
+        cfg.project[0].id = "ok".into();
+        FileStore.write(&cfg).unwrap();
+        let (next, n) = reload(&FileStore, &path).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(next.source, path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_checks_shape_but_tolerates_missing_dirs() {
+        let dir = std::env::temp_dir().join(format!("zj-load-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projectstart.toml");
+        let mut cfg = Config {
+            daemon: Default::default(),
+            zellij: Default::default(),
+            project: vec![Project {
+                id: "..\\evil".into(),
+                name: "bad".into(),
+                dir: dir.join("not-yet").display().to_string(),
+                cmd: "echo x".into(),
+                port: None,
+                group: None,
+            }],
+            group: Vec::new(),
+            source: path.clone(),
+        };
+        FileStore.write(&cfg).unwrap();
+        let err = load(&FileStore, Some(path.clone())).unwrap_err();
+        assert!(err.contains("解析配置失败"), "{err}");
+        assert!(err.contains("非法字符"), "{err}");
+        cfg.project[0].id = "ok".into();
+        FileStore.write(&cfg).unwrap();
+        let loaded = load(&FileStore, Some(path)).unwrap();
+        assert_eq!(loaded.project.len(), 1);
+        assert_eq!(loaded.project[0].id, "ok");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

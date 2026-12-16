@@ -2,7 +2,6 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::Duration;
-use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::WriteFile;
 use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 
@@ -10,7 +9,7 @@ use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 /// os error 87 失败（表现为日志面板启动即退出）。原样字节交给控制台按当前代码页渲染。
 fn write_bytes(mut b: &[u8]) -> bool {
     unsafe {
-        let h = GetStdHandle(STD_OUTPUT_HANDLE).unwrap_or(HANDLE::default());
+        let h = GetStdHandle(STD_OUTPUT_HANDLE).unwrap_or_default();
         while !b.is_empty() {
             let mut written = 0u32;
             if WriteFile(h, Some(b), Some(&mut written), None).is_err() || written == 0 {

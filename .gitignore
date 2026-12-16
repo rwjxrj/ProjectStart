@@ -1,9 +1,12 @@
 target/
+dist/
 .vendor-old/
 *.exe
 *.exe~
 *.tmp
 *.bak
+.DS_Store
+Thumbs.db
 .codegraph/
 .snapshots/
 codegraph.json

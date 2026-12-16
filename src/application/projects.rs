@@ -14,7 +14,7 @@ pub trait ProcessControl {
 
 /// 组名或项目 id/name 解析成启动目标（组优先，与旧行为一致）
 pub fn resolve(cfg: &Config, target: &str) -> Option<UpTarget> {
-    if cfg.group_names().iter().any(|g| *g == target) {
+    if cfg.group_names().contains(&target) {
         Some(UpTarget::Group(target.to_string()))
     } else if cfg.find_project(target).is_some() {
         Some(UpTarget::Project(target.to_string()))
@@ -67,7 +67,10 @@ pub fn down(cfg: &Config, pc: &dyn ProcessControl, req: &DownRequest) -> DownOut
                 .map(|p| p.id.clone())
                 .collect(),
         ),
-        DownRequest::Project(key) => DownOutcome::Project(pc.stop(key)),
+        // CLI/daemon 允许按 id 或项目名指定；进程表以 id 为键，必须解析后再停
+        DownRequest::Project(key) => DownOutcome::Project(
+            cfg.find_project(key).is_some_and(|p| pc.stop(&p.id)),
+        ),
     }
 }
 
@@ -161,6 +164,17 @@ mod tests {
         assert!(matches!(&out[0], StartOutcome::Failed(f) if f.id == "p1" && f.error.contains("端口 1")));
         assert!(matches!(&out[1], StartOutcome::Started(s) if s.id == "p2" && s.pid == 2));
         assert!(up(&c, &fake, &UpTarget::Project("nope".into())).unwrap_err().contains("没有匹配"));
+    }
+
+    #[test]
+    fn down_by_project_name_resolves_to_process_id() {
+        let c = cfg();
+        let fake = Fake { stop_ok: true, ..Default::default() };
+        assert_eq!(
+            down(&c, &fake, &DownRequest::Project("前端".into())),
+            DownOutcome::Project(true)
+        );
+        assert_eq!(fake.calls.borrow().as_slice(), ["stop:p2"]);
     }
 
     #[test]

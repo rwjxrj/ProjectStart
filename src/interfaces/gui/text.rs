@@ -29,11 +29,14 @@ impl Tail {
         let len = match std::fs::metadata(path) {
             Ok(m) => m.len(),
             Err(_) => {
-                if self.path.as_deref() == Some(path) && !self.lines.is_empty() {
-                    self.lines.clear();
-                    return true;
-                }
-                return false;
+                // 文件没了/被删后重建：清掉偏移，下次按新路径重新取尾部，避免从旧偏移跳过新文件开头
+                let had_lines = !self.lines.is_empty();
+                self.path = None;
+                self.off = 0;
+                self.buf.clear();
+                self.lines.clear();
+                self.skip_partial = false;
+                return had_lines;
             }
         };
         if self.path.as_deref() != Some(path) || len < self.off {
@@ -157,6 +160,28 @@ mod tests {
     fn strips_osc_terminated_by_st() {
         // OSC 以 ESC \ (ST) 结束，应整段剥掉且不影响后续文字
         assert_eq!(strip_ansi("a\u{1b}]0;标题\u{1b}\\b"), "ab");
+    }
+
+    #[test]
+    fn recreated_log_is_read_from_its_start_not_old_offset() {
+        let dir = std::env::temp_dir().join(format!("zj-tail-recreate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("r.log");
+        std::fs::write(&p, format!("{}\n", "x".repeat(300))).unwrap();
+        let mut t = Tail::default();
+        t.reset(&p, 1024);
+        assert!(t.poll(&p));
+        let off_before = 301;
+        // 文件被删又新建：新文件比旧偏移更长，旧实现会从 301 开始读，丢掉开头
+        std::fs::remove_file(&p).unwrap();
+        assert!(t.poll(&p));
+        assert_eq!(t.text(), "");
+        std::fs::write(&p, format!("brandnew-head\n{}\n", "y".repeat(400))).unwrap();
+        assert!(t.poll(&p));
+        assert!(t.text().starts_with("brandnew-head"), "新文件开头被跳过: {:?}", t.text());
+        assert!(off_before > 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

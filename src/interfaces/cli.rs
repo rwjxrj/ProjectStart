@@ -88,7 +88,7 @@ pub fn run() -> i32 {
                 eprintln!("没有该项目: {project}");
                 std::process::exit(1);
             };
-            logs::follow(&cfg.log_file(&p.id), follow).map(|_| 0).unwrap_or_else(|e| {
+            logs::follow(&Config::log_file(&p.id), follow).map(|_| 0).unwrap_or_else(|e| {
                 eprintln!("{e}");
                 1
             })
@@ -203,10 +203,13 @@ fn cmd_down(cfg: &Config, target: Option<String>, all: bool) -> i32 {
     let body = if all {
         json!({ "all": true })
     } else if let Some(t) = target {
-        if cfg.group_names().iter().any(|g| *g == t.as_str()) {
+        if cfg.group_names().contains(&t.as_str()) {
             json!({ "group": t })
-        } else {
+        } else if cfg.find_project(&t).is_some() {
             json!({ "project": t })
+        } else {
+            eprintln!("没有这个组或项目: {t}（projectstart ls 看清单）");
+            return 1;
         }
     } else {
         eprintln!("需要组名或 --all");
@@ -234,7 +237,7 @@ fn cmd_status(cfg: &Config) -> i32 {
     } else {
         Vec::new()
     };
-    println!("{:<6} {:<16} {:<6} {:<8} {}", "状态", "项目", "端口", "组", "PID");
+    println!("{:<6} {:<16} {:<6} {:<8} PID", "状态", "项目", "端口", "组");
     for p in &cfg.project {
         let row = live.iter().find(|r| r.get("id").and_then(|v| v.as_str()) == Some(&p.id));
         let running = row.and_then(|r| r.get("running")).and_then(|v| v.as_bool()).unwrap_or(false);

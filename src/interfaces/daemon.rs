@@ -20,7 +20,7 @@ pub fn run(cfg: Config, sup: Arc<Supervisor>) -> std::io::Result<()> {
         Ok(l) => l,
         Err(_) => return Ok(()),
     };
-    let token = new_token();
+    let token = new_token()?;
     let token_path = Config::token_file(cfg.daemon.port);
     if let Some(dir) = token_path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -45,22 +45,16 @@ pub fn run(cfg: Config, sup: Arc<Supervisor>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// shortcut: RandomState 不是密码学 CSPRNG；这里只防本机其他用户/误调用，不防同用户脚本
-fn new_token() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut out = String::with_capacity(64);
-    for _ in 0..4 {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos(),
-        );
-        h.write_u32(std::process::id());
-        out.push_str(&format!("{:016x}", h.finish()));
+/// 控制面令牌用系统 CSPRNG（32 字节 → 64 位十六进制）；失败则不启动 daemon，不回退弱随机。
+fn new_token() -> std::io::Result<String> {
+    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let mut bytes = [0u8; 32];
+    // SAFETY: 缓冲区是本函数独占的 32 字节栈数组，长度参数由 &mut [u8] 保证；系统首选 RNG 不涉及句柄生命周期。
+    let status = unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        return Err(std::io::Error::other(format!("生成控制面令牌失败: BCryptGenRandom 0x{:08X}", status.0)));
     }
-    out
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn authorized(head: &str, token: &str) -> bool {
@@ -92,6 +86,11 @@ fn reply(s: &mut TcpStream, code: u16, resp: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
+/// 请求头结束位置（含 `\r\n\r\n`）；没有该标记返回 None
+fn head_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
+}
+
 fn handle(
     mut s: TcpStream,
     cfg: &std::sync::RwLock<Config>,
@@ -108,10 +107,14 @@ fn handle(
             break;
         }
         buf.extend_from_slice(&tmp[..n]);
-        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+        if let Some(end) = head_end(&buf) {
+            // 超限判断必须基于实际头长：完整头可能和 terminator 落在同一批读取里
+            if end > MAX_HEAD {
+                return reply(&mut s, 431, &json!({ "error": "请求头过大" }));
+            }
             break;
         }
-        if buf.len() > MAX_HEAD {
+        if buf.len() >= MAX_HEAD {
             return reply(&mut s, 431, &json!({ "error": "请求头过大" }));
         }
     }
@@ -148,15 +151,15 @@ fn handle(
         return reply(&mut s, 401, &json!({ "error": "缺少或错误的控制面令牌" }));
     }
     let mut body = buf[body_start.min(buf.len())..].to_vec();
+    // 只按 Content-Length 取字节：同包带来的多余字节不能算进 JSON，也不能误触发 413
+    body.truncate(content_len);
     while body.len() < content_len {
-        let n = s.read(&mut tmp)?;
+        let want = (content_len - body.len()).min(tmp.len());
+        let n = s.read(&mut tmp[..want])?;
         if n == 0 {
             break;
         }
         body.extend_from_slice(&tmp[..n]);
-        if body.len() > MAX_BODY {
-            return reply(&mut s, 413, &json!({ "error": "请求体过大" }));
-        }
     }
     let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let (code, resp) = dispatch(&method, &path, &req, cfg, sup);
@@ -256,7 +259,22 @@ fn dispatch(method: &str, path: &str, req: &Value, cfg: &std::sync::RwLock<Confi
 
 #[cfg(test)]
 mod tests {
-    use super::authorized;
+    use super::{authorized, head_end, new_token};
+
+    #[test]
+    fn tokens_are_64_hex_chars_and_distinct() {
+        let a = new_token().unwrap();
+        let b = new_token().unwrap();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn finds_header_terminator_and_handles_missing() {
+        assert_eq!(head_end(b"GET / HTTP/1.1\r\nHost: x\r\n\r\nbody"), Some(27));
+        assert_eq!(head_end(b"GET / HTTP/1.1\r\nHost: x\r\n"), None);
+    }
 
     #[test]
     fn accepts_only_exact_bearer_token() {

@@ -69,7 +69,7 @@ const SPECS: &[ThemeSpec] = &[
         term_bg: "#F8FAFC",
         term_fg: "#1E293B",
         term_muted: "#64748B",
-        dwm_border_bgr: 0x00E1_D5_CB,
+        dwm_border_bgr: 0x00E1_D5CB,
         is_dark: false,
         is_glass: true,
         radii: GLASS_RADII,
@@ -96,7 +96,7 @@ const SPECS: &[ThemeSpec] = &[
         term_bg: "#FCFAF5",
         term_fg: "#292524",
         term_muted: "#78716C",
-        dwm_border_bgr: 0x00CD_DB_E2,
+        dwm_border_bgr: 0x00CD_DBE2,
         is_dark: false,
         is_glass: true,
         radii: GLASS_RADII,
@@ -123,7 +123,7 @@ const SPECS: &[ThemeSpec] = &[
         term_bg: "#FAFAFA",
         term_fg: "#1F2937",
         term_muted: "#6B7280",
-        dwm_border_bgr: 0x00E0_E0_E0,
+        dwm_border_bgr: 0x00E0_E0E0,
         is_dark: false,
         is_glass: true,
         radii: GLASS_RADII,
@@ -150,7 +150,7 @@ const SPECS: &[ThemeSpec] = &[
         term_bg: "#141417",
         term_fg: "#E4E4E7",
         term_muted: "#71717A",
-        dwm_border_bgr: 0x003F_3F_3F,
+        dwm_border_bgr: 0x003F_3F3F,
         is_dark: true,
         is_glass: true,
         radii: GLASS_RADII,
@@ -177,7 +177,7 @@ const SPECS: &[ThemeSpec] = &[
         term_bg: "#F8FAFC",
         term_fg: "#2E3440",
         term_muted: "#64748B",
-        dwm_border_bgr: 0x00D9_CE_C5,
+        dwm_border_bgr: 0x00D9_CEC5,
         is_dark: false,
         is_glass: true,
         radii: GLASS_RADII,
@@ -432,15 +432,15 @@ impl Shortcut {
 
     pub fn capture(i: &egui::InputState) -> Option<Self> {
         for ev in &i.events {
-            if let egui::Event::Key { key, pressed: true, modifiers, repeat: false, .. } = ev {
-                if *key != egui::Key::Escape {
-                    return Some(Self {
-                        ctrl: modifiers.ctrl,
-                        alt: modifiers.alt,
-                        shift: modifiers.shift,
-                        key: *key,
-                    });
-                }
+            if let egui::Event::Key { key, pressed: true, modifiers, repeat: false, .. } = ev
+                && *key != egui::Key::Escape
+            {
+                return Some(Self {
+                    ctrl: modifiers.ctrl,
+                    alt: modifiers.alt,
+                    shift: modifiers.shift,
+                    key: *key,
+                });
             }
         }
         None

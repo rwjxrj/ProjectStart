@@ -71,9 +71,29 @@ fn default_ratio() -> u8 {
 }
 
 impl Config {
+    /// daemon 端口约束：终端长连接固定使用端口 + 1，0 不能监听，65535 加一溢出
+    pub fn check_daemon_port(port: u16) -> Result<(), String> {
+        if port == 0 || port == u16::MAX {
+            Err("daemon 端口必须在 1..=65534（终端端口 = daemon 端口 + 1）".into())
+        } else {
+            Ok(())
+        }
+    }
+
     /// 纯规则校验：目录是否存在由调用方注入，domain 不碰文件系统。
     /// 校验顺序与错误文案是兼容契约，不要顺手调整。
     pub fn validate_with(&self, dir_exists: impl Fn(&str) -> bool) -> Result<(), String> {
+        self.validate_inner(Some(&dir_exists))
+    }
+
+    /// 仅校验字段与引用关系，不要求项目目录存在；启动加载用它拦截非法 id/重复端口等，
+    /// 同时允许用户先启动再修正示例配置里尚不存在的目录。
+    pub fn validate_shape(&self) -> Result<(), String> {
+        self.validate_inner(None)
+    }
+
+    fn validate_inner(&self, dir_exists: Option<&dyn Fn(&str) -> bool>) -> Result<(), String> {
+        Self::check_daemon_port(self.daemon.port)?;
         for (i, p) in self.project.iter().enumerate() {
             if p.name.trim().is_empty() {
                 return Err("项目名不能为空".into());
@@ -84,8 +104,24 @@ impl Config {
             if self.project.iter().skip(i + 1).any(|o| o.id == p.id) {
                 return Err(format!("项目 id 重复: {}", p.id));
             }
-            if !dir_exists(&p.dir) {
+            if let Some(check) = dir_exists && !check(&p.dir) {
                 return Err(format!("目录不存在: {}", p.dir));
+            }
+            if p.id.trim().is_empty() {
+                return Err("项目 id 不能为空".into());
+            }
+            if p.id.chars().any(|c| {
+                c.is_whitespace()
+                    || c.is_control()
+                    || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+            }) {
+                return Err(format!(
+                    "项目 id 含非法字符（不能空白/控制字符或 <>:\"/\\|?*）: {}",
+                    p.id
+                ));
+            }
+            if p.cmd.trim().is_empty() {
+                return Err(format!("项目「{}」的命令不能为空", p.name));
             }
         }
         for (i, g) in self.group.iter().enumerate() {
@@ -97,18 +133,14 @@ impl Config {
             }
             let mut seen = std::collections::HashSet::new();
             for p in self.project.iter().filter(|p| p.group.as_deref() == Some(g.name.as_str())) {
-                if let Some(port) = p.port {
-                    if !seen.insert(port) {
-                        return Err(format!("组「{}」里端口 {} 重复", g.name, port));
-                    }
+                if let Some(port) = p.port && !seen.insert(port) {
+                    return Err(format!("组「{}」里端口 {} 重复", g.name, port));
                 }
             }
         }
         for p in &self.project {
-            if let Some(g) = &p.group {
-                if !self.group.iter().any(|x| &x.name == g) {
-                    return Err(format!("项目「{}」指向不存在的组: {g}", p.name));
-                }
+            if let Some(g) = &p.group && !self.group.iter().any(|x| &x.name == g) {
+                return Err(format!("项目「{}」指向不存在的组: {g}", p.name));
             }
         }
         Ok(())
@@ -149,8 +181,31 @@ impl Config {
         base.join("zj").join(format!("daemon-{port}.token"))
     }
 
-    pub fn log_file(&self, id: &str) -> PathBuf {
-        Config::log_dir().join(format!("{id}.log"))
+    /// 日志文件名：非法字符替换为 `_`，防止手动编辑的 id 通过 `..\` / 绝对路径写出日志目录
+    fn log_stem(id: &str) -> String {
+        let mut s: String = id
+            .chars()
+            .map(|c| {
+                if c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let base = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let digits = base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && base.as_bytes()[3].is_ascii_digit()
+            && base.as_bytes()[3] != b'0';
+        if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") || digits {
+            s.insert(0, '_');
+        }
+        s
+    }
+
+    pub fn log_file(id: &str) -> PathBuf {
+        Config::log_dir().join(format!("{}.log", Config::log_stem(id)))
     }
 }
 #[cfg(test)]
@@ -202,6 +257,11 @@ mod tests {
         assert!(c.validate_with(is_dir).unwrap_err().contains("端口 8088 重复"));
         c.project[1].port = Some(5173);
         assert!(c.validate_with(is_dir).is_ok());
+        c.daemon.port = 0;
+        assert!(c.validate_with(is_dir).unwrap_err().contains("daemon 端口"));
+        c.daemon.port = u16::MAX;
+        assert!(c.validate_with(is_dir).unwrap_err().contains("daemon 端口"));
+        c.daemon.port = 17891;
         c.project[0].dir = d.join("nope").display().to_string();
         assert!(c.validate_with(is_dir).unwrap_err().contains("目录不存在"));
         let _ = std::fs::remove_dir_all(&d);
@@ -215,5 +275,36 @@ mod tests {
         c.project.push(proj("p1", "乙", &d, None));
         assert!(c.validate_with(is_dir).unwrap_err().contains("项目 id 重复"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rejects_unsafe_project_ids() {
+        let d = tmpdir("badid");
+        let mut c = empty(&d);
+        c.project.push(proj(r"..\evil", "甲", &d, None));
+        c.project[0].group = None;
+        assert!(c.validate_with(is_dir).unwrap_err().contains("id 含非法字符"));
+        c.project[0].id = "a b".into();
+        assert!(c.validate_with(is_dir).unwrap_err().contains("id 含非法字符"));
+        c.project[0].id = String::new();
+        assert!(c.validate_with(is_dir).unwrap_err().contains("id 不能为空"));
+        c.project[0].id = "demo_web".into();
+        assert!(c.validate_with(is_dir).is_ok());
+        c.project[0].cmd = "  ".into();
+        assert!(c.validate_with(is_dir).unwrap_err().contains("命令不能为空"));
+        c.project[0].cmd = "echo hi".into();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_stem_stays_inside_log_dir() {
+        assert_eq!(Config::log_stem("proj_1"), "proj_1");
+        assert_eq!(Config::log_stem(r"..\evil"), ".._evil");
+        assert_eq!(Config::log_stem(r"C:\x"), "C__x");
+        assert_eq!(Config::log_stem("a b"), "a_b");
+        assert_eq!(Config::log_stem("CON"), "_CON");
+        assert_eq!(Config::log_stem("com1.txt"), "_com1.txt");
+        let path = Config::log_file(r"..\evil");
+        assert_eq!(path.parent().map(|p| p.to_path_buf()), Some(Config::log_dir()));
     }
 }

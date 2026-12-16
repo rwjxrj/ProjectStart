@@ -50,10 +50,8 @@ impl Conn {
                 RemoteOut::Input(b) => stream::frame(stream::KIND_INPUT, &b),
                 RemoteOut::Resize { cols, rows } => stream::resize_frame(cols, rows),
             };
-            if let Some(s) = self.sock.as_mut() {
-                if s.write_all(&f).is_err() {
-                    self.sock = None;
-                }
+            if let Some(s) = self.sock.as_mut() && s.write_all(&f).is_err() {
+                self.sock = None;
             }
         }
     }

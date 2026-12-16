@@ -162,19 +162,24 @@ impl Supervisor {
 
     /// 启动单个项目；已在运行则跳过。返回 (pid, 是否新启动)。
     pub fn start(&self, p: &Project) -> Result<(u32, bool), String> {
-        // 查重与登记必须同锁：否则并发 /up 会各启动一份，后 insert 丢掉前一个 Job
+        // 端口探测可能等几百毫秒，不能占着全局锁挡住 /status、/down 和其它项目启动
+        {
+            let procs = self.procs.lock().unwrap();
+            if let Some(r) = procs.get(&p.id) {
+                return Ok((r.pid, false));
+            }
+        }
+        if let Some(port) = p.port && crate::infrastructure::ports::occupied(port) {
+            // PORT_BUSY 前缀供 GUI 识别并弹出「强制启动」确认；CLI 用户仍能读到后半句提示
+            return Err(format!("PORT_BUSY:{port}:端口 {port} 已被占用，先 projectstart kill-port {port}"));
+        }
+        // 查重与登记必须同锁：探测期间别人可能已启动同一项目，否则会各启动一份，后 insert 丢掉前一个 Job
         let mut procs = self.procs.lock().unwrap();
         if let Some(r) = procs.get(&p.id) {
             return Ok((r.pid, false));
         }
-        if let Some(port) = p.port {
-            if crate::infrastructure::ports::occupied(port) {
-                // PORT_BUSY 前缀供 GUI 识别并弹出「强制启动」确认；CLI 用户仍能读到后半句提示
-                return Err(format!("PORT_BUSY:{port}:端口 {port} 已被占用，先 projectstart kill-port {port}"));
-            }
-        }
         let job = Job::new()?;
-        let log_path = crate::domain::config::Config::log_dir().join(format!("{}.log", p.id));
+        let log_path = crate::domain::config::Config::log_file(&p.id);
         if let Some(dir) = log_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("建日志目录: {e}"))?;
         }
@@ -206,6 +211,8 @@ impl Supervisor {
             hub: Mutex::new(Hub::default()),
         });
 
+        // 先登记再起线程：命令瞬间退出时 wait 线程要能按 pid 摘掉这一项，否则会留下僵尸「运行中」
+        procs.insert(p.id.clone(), Running { pid, started: stamp, job, session: session.clone() });
         // 读线程必须一直读到 EOF，否则 close 会卡住
         let s = session.clone();
         std::thread::spawn(move || pump(&mut out, log, &s));
@@ -230,14 +237,13 @@ impl Supervisor {
                 if let Ok(mut f) = OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open(crate::domain::config::Config::log_dir().join(format!("{id}.log")))
+                    .open(crate::domain::config::Config::log_file(&id))
                 {
                     let _ = f.write_all(line.as_bytes());
                 }
             }
         });
 
-        procs.insert(p.id.clone(), Running { pid, started: stamp, job, session });
         Ok((pid, true))
     }
 

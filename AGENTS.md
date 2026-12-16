@@ -14,7 +14,7 @@ Windows 上的本地项目启动器：常驻 daemon 用 Job Object 托管项目�
 | CLI | `clap 4.6.8`（derive） | `Cargo.toml` |
 | 配置/序列化 | `toml 1.2.1`、`serde 1.0.229`、`serde_json 1.0.154` | `Cargo.toml` |
 | 图标 | `image 0.25.10`（仅 png，解码窗口图标）；`winresource 0.1.34`（build，嵌入 exe 图标） | `Cargo.toml`、`build.rs` |
-| Win32 | `windows 0.62.2`，features：`Win32_Foundation`、`Win32_System_JobObjects`、`Win32_System_Threading`、`Win32_Security`、`Win32_Storage_FileSystem`、`Win32_System_Console`、`Win32_System_IO`、`Win32_Globalization`、`Win32_Graphics_Dwm`、`Win32_UI_WindowsAndMessaging` | `Cargo.toml` |
+| Win32 | `windows 0.62.2`，features：`Win32_Foundation`、`Win32_System_JobObjects`、`Win32_System_Threading`、`Win32_Security`、`Win32_Storage_FileSystem`、`Win32_System_Console`、`Win32_System_IO`、`Win32_Globalization`、`Win32_Graphics_Dwm`、`Win32_UI_WindowsAndMessaging`、`Win32_NetworkManagement_IpHelper` | `Cargo.toml` |
 | 外部依赖 | `zellij` 可执行文件（只用于「进会话」路径，路径写在配置 `zellij.binary`） | `infrastructure/zellij.rs`、`domain/config.rs` |
 | 工具链 | **仓库未锁定**（无 `rust-toolchain.toml`、无 `.cargo/config.toml`）；本机实测 1.95.0 + MSVC | 仓库根、构建记录 |
 
@@ -33,16 +33,24 @@ src/infrastructure/process.rs   Job Object、Supervisor、项目终端会话（S
 src/infrastructure/pty.rs       自写 ConPTY：挂起创建 → before_resume（进 Job）→ 恢复；resize/wait/close
 src/infrastructure/http_client.rs   Client、自动拉起 daemon
 src/infrastructure/logs.rs      logs -f：原始字节直写控制台句柄
-src/infrastructure/ports.rs     端口探测与 kill-port
+src/infrastructure/ports.rs     监听表探测端口占用（GetExtendedTcpTable，API 失败回退 connect）与 kill-port
 src/infrastructure/zellij.rs    KDL 布局、会话列举/改名/结束、wt.exe attach
 src/interfaces/cli.rs           clap 定义、子命令输出、退出码
 src/interfaces/daemon.rs        127.0.0.1 HTTP JSON 控制面（认证、限额、路由、JSON 映射）
-src/interfaces/gui/mod.rs       egui 状态与视图：面板、表单、确认框、设置弹窗、拖拽、外观
+src/interfaces/gui/mod.rs       egui 状态与视图：面板、拖拽、外观
+src/interfaces/gui/dialogs.rs   表单/确认/输入提示弹窗（Jz::form_ui/confirm_ui/prompt_ui）
+src/interfaces/gui/settings.rs  设置弹窗（Jz::settings_ui）：主题/外观/快捷键/行为页签
+src/interfaces/gui/widgets.rs   无状态控件与绘制：动画曲线、样式、按钮、分隔线、分段控件
+src/interfaces/gui/arrange.rs   项目/组排序、拖拽落点、删除确认、会话菜单（impl Jz）
+src/interfaces/gui/cards.rs     项目卡片渲染与悬停按钮（impl Jz::card / ProjectCard / CardIntent）
+src/interfaces/gui/panels.rs    顶栏、侧栏、日志面板、主区（impl Jz::{top_bar,side_bar,log_panel,main_area,group_body}）
+src/interfaces/gui/actions.rs   表单提交与确认动作（impl Jz::{apply_form,run_cfm}）
 src/interfaces/gui/theme.rs     声明式主题表（6 套主题：5 玻璃 + 复古像素纸）、ThemeTokens、Density、Shortcut、UiSettings（exe 同目录 `settings.json` 持久化）
 src/interfaces/gui/icons.rs     egui::Painter 矢量自绘图标（拖拽把手、重命名/关闭/齿轮/太阳）
 src/interfaces/stream.rs        终端长连接服务（daemon 端口 + 1）：握手、回放、输入/调整大小帧
 src/interfaces/gui/terminal.rs  接 daemon 伪控制台的远程终端（egui_term 远程模式）、断线重连
 src/interfaces/gui/text.rs      日志增量读取、ANSI 剥离
+src/interfaces/gui/drop.rs      拖入文件生成启动项：扩展名→命令、重复跳过、名称/ID 去重
 src/interfaces/gui/platform.rs  FreeConsole、DWM 圆角与 Acrylic/实底材质（apply_glass_backdrop）、字体、GBK 解码、窗口图标
 build.rs                       把 assets/app.ico 嵌进 exe 资源
 assets/                        图标源文件：app.svg（细节版）、app-small.svg（16/24/32 简化版）、app.png（256）、app.ico（分级）
@@ -54,13 +62,14 @@ tests/                         集成测试/测试辅助（`tests/*.rs` 为 carg
 AGENTS.md                      本文件：规则入口
 docs/architecture.md           详细模块职责、数据流、状态所有权、线程模型、unsafe、已知偏差
 prd.md                         本次三层架构迁移的计划与验收（历史决策，不是现状）
+docs/audit-and-redesign.md     系统审计结果、已修复/未修复风险与无约束重设计草案
 ```
 
 运行期数据（不在仓库）：
 
 | 内容 | 位置 | 出处 |
 | --- | --- | --- |
-| 进程日志 | `%LOCALAPPDATA%\zj\logs\<项目 id>.log` | `domain/config.rs` `log_dir()` |
+| 进程日志 | `%LOCALAPPDATA%\zj\logs\<id>.log`（非法字符替换为 `_`，防路径穿越） | `domain/config.rs` `Config::log_file` / `log_stem` |
 | 配置备份 | 配置文件同目录 `projectstart.toml.bak` | `infrastructure/config_store.rs` `FileStore::write` |
 | zellij 布局 | `%APPDATA%\Zellij\config\layouts\zj-<组名>.kdl` | `infrastructure/zellij.rs` `layout_path()` |
 | 控制面令牌 | `%LOCALAPPDATA%\zj\daemon-<port>.token` | `domain/config.rs` `token_file()`、`interfaces/daemon.rs` |
@@ -93,6 +102,7 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 4. **终端** — `interfaces/gui/terminal.rs`：项目运行中 → TCP 连 daemon 端口 + 1 → 握手 `token 项目id 列 行` → `interfaces/stream.rs` 取 `Supervisor::session` 订阅（先回放后实时）→ 字节经 `TerminalBackend::feed` 喂给 egui_term 远程模式；键盘/终端应答/窗口大小经 `RemoteOut` 打成帧发回（0 输入、1 调整大小）。断线每秒重连，重连时整块重建避免回放重复。ConPTY 输出已是 UTF-8，不再做 GBK 转换。
 5. **配置写回** — `interfaces/gui/mod.rs` `commit` → `application/config.rs` `save`（先校验再落盘）→ `POST /reload` → daemon 用 `reload` 重读替换 `RwLock`。
 6. **zellij** — `infrastructure/zellij.rs` `write_layout`：每项目一 tab，左日志面板（`cmd.exe /k "<exe> --config <cfg> logs <id> -f"`），右 shell。
+7. **拖入生成启动项** — GUI `Jz::update` 读 `raw.dropped_files` → `Jz::import_dropped` → `interfaces/gui/drop.rs` `from_paths`（按扩展名生成命令，跳过目录/不支持/已有项，重名加序号）→ `commit` 写配置并 `/reload`；拖入悬停时用 `raw.hovered_files` 画提示层。
 
 ## 5. 不变量（破坏即事故）
 
@@ -100,14 +110,15 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 2. **daemon 单例靠 `TcpListener::bind` 保证**（`interfaces/daemon.rs` `run`）：bind 失败即静默 `Ok(())` 退出，不要改成「报错退出」或加重试。
 3. **`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 是语义承诺**：daemon 一退，受管进程树与 GUI 终端里的命令一起死。移除它等于改变产品行为。
 4. **日志写原始字节**：GBK/UTF-8 混合、ANSI 转义都原样落盘。解码只发生在显示侧（日志页签：`decode_line` 逐行试探 GBK、`strip_ansi` 剥 CSI/OSC；终端页签直接喂 ConPTY 字节）。单个项目日志在启动时超过 `LOG_ROTATE_BYTES`（2 MB）就先轮转成 `<id>.log.1`（只留一代），运行中不轮转。
-5. **zellij 布局里的 pane 用 `cmd.exe` + `args "/k" "<exe> --config <cfg> logs <id> -f"`**：zellij 对绝对路径 exe 作为 `command=` 会静默不启动。已知短板：路径含空格时引号规则未处理。
+5. **zellij 布局里的 pane 用 `cmd.exe` + `args "/k" "<exe> --config <cfg> logs <id> -f"`**：zellij 对绝对路径 exe 作为 `command=` 会静默不启动。路径含空白时给 exe/config 加引号，但 cmd/zellij 嵌套引号行为尚未实机验证；无空格路径保持原样。
 6. **兼容命名不要顺手改**：`zj-` 布局前缀、`%LOCALAPPDATA%\zj\logs`、egui Id（`zj-form`/`zj-confirm`/`zj-prompt`/`zj-icon`/`zj-sessions-menu`/`resize-grips`）、日志标记 `=== [zj] start ... ===`。改名不影响用户可见面，只会丢历史日志与布局。
 7. **表单每帧必须写回**：`form_ui()` / `prompt_ui()` 都是先 `clone` 再改，未点保存时要 `self.form = Some(f)` 存回，否则输入框打字会「闪一下就没」。
-8. **unsafe 只允许出现在已知位置**：`infrastructure/process.rs`（Job/OpenProcess/裸指针）、`infrastructure/pty.rs`（ConPTY/管道/CreateProcessW/句柄转 File）、`infrastructure/logs.rs`（`GetStdHandle`/`WriteFile`）、`interfaces/gui/platform.rs`（`FreeConsole`/DWM/`MultiByteToWideChar`）、`egui_term` vendor 内。新增 unsafe 必须注释「为什么安全」并同步 `docs/architecture.md` §6。
+8. **unsafe 只允许出现在已知位置**：`infrastructure/process.rs`（Job/OpenProcess/裸指针）、`infrastructure/pty.rs`（ConPTY/管道/CreateProcessW/句柄转 File）、`infrastructure/logs.rs`（`GetStdHandle`/`WriteFile`）、`infrastructure/ports.rs`（`GetExtendedTcpTable` 读 IPv4 LISTEN 表）、`interfaces/gui/platform.rs`（`FreeConsole`/DWM/`MultiByteToWideChar`）、`interfaces/daemon.rs`（`BCryptGenRandom` 生成控制面令牌）、`egui_term` vendor 内。新增 unsafe 必须注释「为什么安全」并同步 `docs/architecture.md` §6。
 9. **线程模型**：daemon 每个 HTTP 连接一个线程；终端长连接服务一条监听线程 + 每连接两条（收帧、发输出）；每个项目一条 pump 线程 + 一条 wait 线程；GUI 每个终端连接一条读线程；GUI 保存组名后的一次性 zellij 收尾线程（`bg_save`，回执在 `update()` 收）。没有异步运行时，不要引入 tokio 等。
 10. **用户可见文案是中文**，错误类型统一 `Result<T, String>`，信息直接可展示且写清「哪一步 + 怎么办」。
-11. **控制面只接受本机令牌**：daemon 启动生成随机令牌写 `%LOCALAPPDATA%\zj\daemon-<port>.token`，除 size/auth 拒绝外所有请求须带 `Authorization: Bearer <token>`；头 16 KiB、体 64 KiB、读写 5 秒。不要改成无鉴权或把令牌写进日志/仓库。
-12. **阶段化错误不伪装成功**：配置保存与 daemon reload 是两个可分别失败的步骤；reload 失败时文件已经写好了，错误必须说明是哪一步。
+11. **项目 id 与日志路径安全**：项目 id 不能含空白/控制字符或 Windows 非法文件名符 `<>:"/\|?*`（保存前校验）；`Config::log_file` 仍对非法字符替换为 `_` 并避开保留设备名，所有日志路径（含 Supervisor、CLI、GUI）都经它拼接，避免手改配置导致路径穿越。终端握手用空白分隔字段，id 含空白会连不上。
+12. **控制面只接受本机令牌**：daemon 启动生成随机令牌写 `%LOCALAPPDATA%\zj\daemon-<port>.token`，除 size/auth 拒绝外所有请求须带 `Authorization: Bearer <token>`；头 16 KiB、体 64 KiB、读写 5 秒。不要改成无鉴权或把令牌写进日志/仓库。
+13. **阶段化错误不伪装成功**：配置保存与 daemon reload 是两个可分别失败的步骤；reload 失败时文件已经写好了，错误必须说明是哪一步。
 
 ## 6. 编码约定
 
@@ -137,7 +148,7 @@ cargo test --release
 - MSVC 的 `link.exe` 必须排在 Git 自带的 `link.exe` 前面，否则链接会走错。
 - **构建/替换 exe 前先停 daemon**：`$t = Get-Content "$env:LOCALAPPDATA\zj\daemon-17891.token"; curl -H "Authorization: Bearer $t" -XPOST http://127.0.0.1:17891/shutdown` + `Get-Process projectstart | Stop-Process -Force`，否则 `target\release\projectstart.exe` 被占用（`os error 5`）。杀 daemon 会连带杀掉受管进程与终端命令。
 - 配置必须与 exe 同目录：`copy projectstart.toml target\release\projectstart.toml`。
-- 验证 GUI 用 `PrintWindow`（`BitBlt` 在 GPU 合成窗口上取到的是旧帧），且注意 150% 缩放（逻辑 px × 1.5 = 物理 px）。
+- **性能基线**：`.\script\bench.ps1` 对 release exe 只读测 `--version` / `status` 的耗时并打印 exe 大小与源码行数（N 次平均/最小/最大）；不启动或停止任何项目。改动后在部署前可对比该基线。
 - **不要用模拟鼠标键盘做验证**，除非用户明确同意。
 - 只跑 `cargo test` 不算功能验收：进程、终端、zellij、配置写回需要 Windows 实机检查（清单见 `docs/architecture.md` §9 与 `prd.md` §8.2）。未验证项必须标注。
 

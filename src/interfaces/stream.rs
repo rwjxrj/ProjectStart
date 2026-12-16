@@ -8,6 +8,7 @@ use crate::infrastructure::process::Supervisor;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub const KIND_INPUT: u8 = 0;
@@ -70,12 +71,23 @@ fn handle(s: TcpStream, token: &str, sup: &Supervisor) -> std::io::Result<()> {
     let mut w = s.try_clone()?;
     // 写超时：客户端卡死不再读时，别让回放/订阅缓冲无限增长，超时即断开促其重连
     let _ = w.set_write_timeout(Some(Duration::from_secs(5)));
+    let closed = Arc::new(AtomicBool::new(false));
+    let closed_w = closed.clone();
     std::thread::spawn(move || {
-        if w.write_all(&replay).is_ok() {
-            for chunk in rx {
-                if w.write_all(&chunk).is_err() {
-                    break;
+        if w.write_all(&replay).is_err() {
+            let _ = w.shutdown(Shutdown::Both);
+            return;
+        }
+        // 用超时 recv 轮询关闭标志：客户端断开后读线程会置位，静默项目也不会让本线程永久阻塞
+        while !closed_w.load(Ordering::Relaxed) {
+            match rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(chunk) => {
+                    if w.write_all(&chunk).is_err() {
+                        break;
+                    }
                 }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
         let _ = w.shutdown(Shutdown::Both);
@@ -102,6 +114,7 @@ fn handle(s: TcpStream, token: &str, sup: &Supervisor) -> std::io::Result<()> {
             _ => break,
         }
     }
+    closed.store(true, Ordering::Relaxed);
     let _ = s.shutdown(Shutdown::Both);
     Ok(())
 }
@@ -187,6 +200,6 @@ mod tests {
                 _ => {}
             }
         }
-        let _ = std::fs::remove_file(crate::domain::config::Config::log_dir().join(format!("{id}.log")));
+        let _ = std::fs::remove_file(crate::domain::config::Config::log_file(&id));
     }
 }

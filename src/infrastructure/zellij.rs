@@ -14,8 +14,19 @@ fn quiet(bin: &str) -> Command {
 }
 
 fn raw(s: &str) -> String {
-    // KDL 原始字符串：配置里的路径/命令按字面量写，避免反斜杠转义
-    format!("r#\"{s}\"#")
+    // KDL 原始字符串：配置里的路径/命令按字面量写，避免反斜杠转义。
+    // 长度按内容里最长的 `"#...` 递增，避免名称含 `"#` 时提前闭合（注入/坏布局）。
+    let mut hashes = 1;
+    while s.contains(&format!("\"{}", "#".repeat(hashes))) {
+        hashes += 1;
+    }
+    let h = "#".repeat(hashes);
+    format!("r{h}\"{s}\"{h}")
+}
+
+/// 仅含空白时加引号，保持现有无空格路径的布局原样（cmd/zellij 嵌套引号行为未在实机验证）
+fn quote_if_needed(s: &str) -> String {
+    if s.chars().any(char::is_whitespace) { format!("\"{s}\"") } else { s.to_string() }
 }
 
 fn sanitize(name: &str) -> String {
@@ -27,13 +38,14 @@ pub fn write_layout(cfg: &Config, group: &str, projects: &[&Project]) -> Result<
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe.display().to_string();
     let cfg_path = cfg.source.display().to_string();
+    let exe = quote_if_needed(&exe);
+    let cfg_path = quote_if_needed(&cfg_path);
     let ratio = cfg.zellij.log_ratio.clamp(20, 90);
     let mut tabs = String::new();
     for (i, p) in projects.iter().enumerate() {
         let focus = if i == 0 { " focus=true" } else { "" };
         // zellij 的 pane command 只可靠地跑 PATH 里的名字（绝对路径的 exe 会静默不启动），
         // 所以统一用 cmd /k 包一层；/k 还能让命令出错时面板不自动关闭。
-        // shortcut: 路径含空格时需要给 exe/config 加引号，当前路径都没有空格
         tabs.push_str(&format!(
             "    tab name={name} split_direction=\"vertical\"{focus} {{\n\
              \x20       pane command=\"cmd.exe\" cwd={dir} size=\"{ratio}%\" {{\n\
@@ -123,7 +135,7 @@ pub fn attach_window(bin: &str, session: &str) -> Result<(), String> {
 }
 
 /// 会话不存在就用布局新建；已存在就直接挂进去。
-pub fn enter(bin: &str, group: &str, layout: &PathBuf) -> Result<(), String> {
+pub fn enter(bin: &str, group: &str, layout: &std::path::Path) -> Result<(), String> {
     let mut cmd = Command::new(bin);
     if session_exists(bin, group) {
         cmd.args(["attach", group]);
@@ -137,5 +149,26 @@ pub fn enter(bin: &str, group: &str, layout: &PathBuf) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("zellij 退出码 {status}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{quote_if_needed, raw};
+
+    #[test]
+    fn raw_string_grows_delimiter_when_content_has_quotes_hash() {
+        assert_eq!(raw(r"C:\app"), "r#\"C:\\app\"#");
+        assert_eq!(raw(r##"a"#b"##), "r##\"a\"#b\"##");
+        assert_eq!(raw(r###"x"##y"###), "r###\"x\"##y\"###");
+    }
+
+    #[test]
+    fn quotes_only_paths_with_whitespace() {
+        assert_eq!(quote_if_needed(r"C:\tools\projectstart.exe"), r"C:\tools\projectstart.exe");
+        assert_eq!(
+            quote_if_needed(r"C:\Program Files\projectstart.exe"),
+            "\"C:\\Program Files\\projectstart.exe\""
+        );
     }
 }

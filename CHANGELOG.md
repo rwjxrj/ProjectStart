@@ -2,6 +2,18 @@
 
 本文件记录 ProjectStart 的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+- GUI 支持从资源管理器拖入 `.exe / .lnk / .url / .bat / .cmd / .ps1`，自动在当前组生成启动项（同目录同命令去重、重名追加序号）。
+- 新增只读性能基线脚本 `script/bench.ps1`（测量 `--version` 与 `status` 启动耗时，不启停项目）和审计记录 `docs/audit-and-redesign.md`。
+
+### 变更与修复
+- 配置加载、保存与 `/reload` 补齐字段校验：拦截非法项目 id、重复名称/端口、空命令、悬空组引用与非法 daemon 端口；`/reload` 失败不替换内存配置。
+- 控制面令牌改用 Windows `BCryptGenRandom`；日志路径清洗并避开 Windows 保留设备名。
+- 端口占用探测改用 `GetExtendedTcpTable`（每次约 332ms → 0.16ms）；HTTP 控制面补齐请求头/正文限额与 413 有界排空，终端长连接断开后回收写线程。
+- zellij KDL 布局原始字符串按内容动态扩展定界符；GUI 模块拆分（`actions` / `arrange` / `cards` / `dialogs` / `drop` / `panels` / `settings` / `widgets`）。
+
 ## [0.1.0] - 2026-12-09
 
 ### 新增

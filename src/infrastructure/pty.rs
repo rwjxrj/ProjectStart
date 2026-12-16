@@ -80,7 +80,7 @@ fn env_block(extra: &[(&str, &str)]) -> Vec<u16> {
         .filter(|(k, _)| !extra.iter().any(|(e, _)| OsStr::new(e).eq_ignore_ascii_case(k)))
         .collect();
     vars.extend(extra.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
-    vars.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    vars.sort_by_cached_key(|(k, _)| k.to_string_lossy().to_uppercase());
     let mut block = Vec::new();
     for (k, v) in vars {
         block.extend(k.encode_wide());
