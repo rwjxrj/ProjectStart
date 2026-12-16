@@ -1,6 +1,6 @@
 [package]
 name = "projectstart"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Windows local project launcher with Job Object process management, embedded ConPTY terminal, and zellij layout integration"
 license = "MIT"

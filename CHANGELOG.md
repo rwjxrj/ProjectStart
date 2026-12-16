@@ -2,7 +2,7 @@
 
 本文件记录 ProjectStart 的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.2.0] - 2026-12-16
 
 ### 新增
 - GUI 支持从资源管理器拖入 `.exe / .lnk / .url / .bat / .cmd / .ps1`，自动在当前组生成启动项（同目录同命令去重、重名追加序号）。

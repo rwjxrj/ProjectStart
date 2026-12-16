@@ -8,7 +8,7 @@ Windows 上的本地项目启动器：常驻 daemon 用 Job Object 托管项目�
 
 | 项 | 值 | 出处 |
 | --- | --- | --- |
-| 包名/版本 | `projectstart` 0.1.0，`edition = "2024"` | `Cargo.toml` |
+| 包名/版本 | `projectstart` 0.2.0，`edition = "2024"` | `Cargo.toml` |
 | GUI | `eframe = 0.31.1`（`egui` 同版本），`rfd = 0.18.0` | `Cargo.toml` |
 | 终端 | `egui_term = { path = "vendor/egui_term" }`（0.1.0，依赖 `alacritty_terminal 0.25.0`、`egui 0.31.0`） | `vendor/egui_term/Cargo.toml` |
 | CLI | `clap 4.6.8`（derive） | `Cargo.toml` |
