@@ -413,7 +413,7 @@ impl Jz {
         p.rect_stroke(
             card,
             CornerRadius::same(t.r_modal),
-            egui::Stroke::new(1.5, t.primary),
+            egui::Stroke::new(1.5_f32, t.primary),
             egui::StrokeKind::Inside,
         );
         p.text(

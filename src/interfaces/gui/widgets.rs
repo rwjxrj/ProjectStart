@@ -16,7 +16,7 @@ pub(super) fn hairline(ctx: &egui::Context, t: &ThemeTokens, x: f32, top: f32, b
     .vline(
         x - 0.5,
         top + 12.0..=bottom - 12.0,
-        egui::Stroke::new(1.0, t.line),
+        egui::Stroke::new(1.0_f32, t.line),
     );
 }
 
@@ -39,7 +39,7 @@ pub(super) fn apply_style(ctx: &egui::Context, t: &ThemeTokens) {
         if t.is_glass { t.text } else { t.on_primary },
     );
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(t.border_width, t.line);
-    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, t.text);
+    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
     for w in [
         &mut v.widgets.inactive,
         &mut v.widgets.hovered,
@@ -47,7 +47,7 @@ pub(super) fn apply_style(ctx: &egui::Context, t: &ThemeTokens) {
         &mut v.widgets.open,
     ] {
         w.corner_radius = CornerRadius::same(t.r_btn);
-        w.fg_stroke = egui::Stroke::new(1.0, t.text);
+        w.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
         w.bg_stroke = egui::Stroke::new(t.border_width, t.line);
     }
     v.widgets.inactive.weak_bg_fill = t.card;
@@ -60,7 +60,7 @@ pub(super) fn apply_style(ctx: &egui::Context, t: &ThemeTokens) {
     } else {
         Color32::from_rgba_unmultiplied(15, 23, 42, 34)
     };
-    v.widgets.active.bg_stroke = egui::Stroke::new(1.5, t.focus);
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.5_f32, t.focus);
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.scroll.bar_width = 6.0;
@@ -144,7 +144,7 @@ pub(super) fn win_btn(ui: &mut egui::Ui, t: &ThemeTokens, icon: WinIcon, color: 
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(t.r_btn), t.hover);
     }
-    let stroke = egui::Stroke::new(1.4, if resp.hovered() { color } else { t.muted });
+    let stroke = egui::Stroke::new(1.4_f32, if resp.hovered() { color } else { t.muted });
     let c = rect.center();
     let painter = ui.painter();
     match icon {
@@ -176,7 +176,7 @@ pub(super) fn top_icon_btn(ui: &mut egui::Ui, t: &ThemeTokens, icon: TopIcon, co
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(t.r_btn), t.hover);
     }
-    let stroke = egui::Stroke::new(1.5, if resp.hovered() { color } else { t.muted });
+    let stroke = egui::Stroke::new(1.5_f32, if resp.hovered() { color } else { t.muted });
     let c = rect.center();
     let painter = ui.painter();
     match icon {
@@ -186,7 +186,7 @@ pub(super) fn top_icon_btn(ui: &mut egui::Ui, t: &ThemeTokens, icon: TopIcon, co
                 painter.circle_filled(egui::pos2(c.x - 6.0, y), 1.3, stroke.color);
                 painter.line_segment(
                     [egui::pos2(c.x - 2.0, y), egui::pos2(c.x + 6.0, y)],
-                    egui::Stroke::new(1.6, stroke.color),
+                    egui::Stroke::new(1.6_f32, stroke.color),
                 );
             }
         }
@@ -284,7 +284,7 @@ pub(super) fn chip(ui: &mut egui::Ui, t: &ThemeTokens, text: &str) {
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(t.r_chip),
-            egui::Stroke::new(1.0, t.line),
+            egui::Stroke::new(1.0_f32, t.line),
             egui::StrokeKind::Inside,
         );
     }
@@ -341,7 +341,7 @@ pub(super) fn right_tab_segmented(
                 ui.painter().rect_stroke(
                     rect,
                     inner_r,
-                    egui::Stroke::new(1.0, t.line),
+                    egui::Stroke::new(1.0_f32, t.line),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -352,7 +352,7 @@ pub(super) fn right_tab_segmented(
             ui.painter().rect_stroke(
                 rect,
                 inner_r,
-                egui::Stroke::new(1.5, t.focus),
+                egui::Stroke::new(1.5_f32, t.focus),
                 egui::StrokeKind::Outside,
             );
         }

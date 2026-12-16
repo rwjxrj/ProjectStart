@@ -96,7 +96,7 @@ impl Jz {
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(tok.r_card),
-                egui::Stroke::new(1.5, tok.focus),
+                egui::Stroke::new(1.5_f32, tok.focus),
                 egui::StrokeKind::Inside,
             );
         }

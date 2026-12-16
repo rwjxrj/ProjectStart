@@ -229,7 +229,7 @@ impl Jz {
                     if has_sess {
                         ui.painter().circle_filled(dot, 3.8, t.ok);
                     } else {
-                        ui.painter().circle_stroke(dot, 3.8, egui::Stroke::new(1.0, t.line));
+                        ui.painter().circle_stroke(dot, 3.8, egui::Stroke::new(1.0_f32, t.line));
                     }
                     if resp.clicked() {
                         self.group = Some(name.clone());

@@ -25,7 +25,7 @@ impl Jz {
                 Frame::NONE
                     .fill(t.card)
                     .corner_radius(CornerRadius::same(t.r_modal))
-                    .stroke(egui::Stroke::new(1.0, t.line))
+                    .stroke(egui::Stroke::new(1.0_f32, t.line))
                     .inner_margin(Margin::same(22)),
             )
             .show(ctx, |ui| {
@@ -154,7 +154,7 @@ impl Jz {
                 Frame::NONE
                     .fill(t.card)
                     .corner_radius(CornerRadius::same(t.r_modal))
-                    .stroke(egui::Stroke::new(1.0, t.line))
+                    .stroke(egui::Stroke::new(1.0_f32, t.line))
                     .inner_margin(Margin::same(22)),
             )
             .show(ctx, |ui| {
@@ -208,7 +208,7 @@ impl Jz {
                 Frame::NONE
                     .fill(t.card)
                     .corner_radius(CornerRadius::same(t.r_modal))
-                    .stroke(egui::Stroke::new(1.0, t.line))
+                    .stroke(egui::Stroke::new(1.0_f32, t.line))
                     .inner_margin(Margin::same(22)),
             )
             .show(ctx, |ui| {

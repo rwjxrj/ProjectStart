@@ -16,7 +16,7 @@ impl Jz {
                 Frame::NONE
                     .fill(t.card)
                     .corner_radius(CornerRadius::same(t.r_modal))
-                    .stroke(egui::Stroke::new(1.0, t.line))
+                    .stroke(egui::Stroke::new(1.0_f32, t.line))
                     .inner_margin(Margin::same(0)),
             )
             .show(ctx, |ui| {
@@ -70,7 +70,7 @@ impl Jz {
 
                     // 竖分隔线
                     let sep_x = ui.cursor().min.x;
-                    ui.painter().vline(sep_x, ui.max_rect().y_range(), egui::Stroke::new(1.0, t.line));
+                    ui.painter().vline(sep_x, ui.max_rect().y_range(), egui::Stroke::new(1.0_f32, t.line));
 
                     // 右侧具体配置区
                     ui.vertical(|ui| {

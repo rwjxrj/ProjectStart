@@ -25,7 +25,7 @@ pub fn icon_btn_rename(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let color = if resp.hovered() { active_color } else { muted };
-    let stroke = egui::Stroke::new(1.35, color);
+    let stroke = egui::Stroke::new(1.35_f32, color);
     let c = rect.center();
     let p = ui.painter();
     // 铅笔斜杆 + 笔尖
@@ -49,7 +49,7 @@ pub fn icon_btn_close(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let color = if resp.hovered() { danger_color } else { muted };
-    let stroke = egui::Stroke::new(1.4, color);
+    let stroke = egui::Stroke::new(1.4_f32, color);
     let c = rect.center();
     let p = ui.painter();
     p.line_segment([c + Vec2::new(-3.8, -3.8), c + Vec2::new(3.8, 3.8)], stroke);
@@ -59,9 +59,9 @@ pub fn icon_btn_close(
 
 /// 绘制齿轮图标（用于左下角设置按钮）
 pub fn paint_gear(painter: &egui::Painter, center: egui::Pos2, color: Color32) {
-    let stroke = egui::Stroke::new(1.35, color);
+    let stroke = egui::Stroke::new(1.35_f32, color);
     painter.circle_stroke(center, 2.2, stroke);
-    painter.circle_stroke(center, 4.8, egui::Stroke::new(1.1, color));
+    painter.circle_stroke(center, 4.8, egui::Stroke::new(1.1_f32, color));
     for i in 0..6 {
         let a = (i as f32) * std::f32::consts::TAU / 6.0;
         let dir = Vec2::new(a.cos(), a.sin());
