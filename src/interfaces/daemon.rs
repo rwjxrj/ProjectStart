@@ -163,6 +163,9 @@ fn handle(
     }
     let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let (code, resp) = dispatch(&method, &path, &req, cfg, sup);
+    if let Some(e) = resp.get("error").and_then(|v| v.as_str()) {
+        crate::infrastructure::logs::app_error("daemon", &format!("{method} {path}: {e}"));
+    }
     reply(&mut s, code, &resp)
 }
 
@@ -222,6 +225,10 @@ fn dispatch(method: &str, path: &str, req: &Value, cfg: &std::sync::RwLock<Confi
                         json!({ "id": s.id, "name": s.name, "pid": s.pid, "started": s.fresh })
                     }
                     StartOutcome::Failed(f) => {
+                        crate::infrastructure::logs::app_error(
+                            "daemon",
+                            &format!("启动「{}」({}) 失败: {}", f.name, f.id, f.error),
+                        );
                         json!({ "id": f.id, "name": f.name, "error": f.error })
                     }
                 })

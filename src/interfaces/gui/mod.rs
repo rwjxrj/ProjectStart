@@ -330,6 +330,9 @@ impl Jz {
     }
 
     fn say(&mut self, text: String, ok: bool) {
+        if !ok {
+            crate::infrastructure::logs::app_error("gui", &text);
+        }
         self.msg = Some((text, ok, Instant::now()));
     }
 

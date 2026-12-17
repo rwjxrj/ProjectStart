@@ -41,21 +41,21 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 
 | 文件 | 内容 |
 | --- | --- |
-| `domain/config.rs` | `Config` / `DaemonCfg` / `ZellijCfg` / `Project` / `Group` 模型（serde derive，`source` 为 `#[serde(skip)]` 内存字段）；`validate_with(dir_exists)` 纯校验；`projects_of` / `group_names` / `delay_of` / `find_project` 查询；`log_dir` / `token_file` / `log_file` 路径约定（`log_stem` 将非法 id 字符替换为 `_` 并避开 Windows 保留名，防路径穿越） |
+| `domain/config.rs` | `Config` / `DaemonCfg` / `ZellijCfg` / `Project` / `Group` 模型（serde derive，`source` 为 `#[serde(skip)]` 内存字段）；`validate_shape()` / `validate_with(dir_exists)` 纯校验；`projects_of` / `group_names` / `delay_of` / `find_project` 查询；`log_dir` / `token_file` / `app_log_file` / `log_file` 路径约定（`log_stem` 将非法 id 字符替换为 `_` 并避开 Windows 保留名，防路径穿越） |
 | `domain/process.rs` | `StartOk` / `StartFail` / `StartOutcome` / `UpTarget` / `DownRequest` / `DownOutcome` / `StatusRow` |
 
-`validate_with` 把「目录是否存在」作为闭包注入，所以领域层不读文件系统，规则顺序和错误文案保持不变；项目 id 另校验不能含空白/控制字符或 `<>:"/\|?*`（终端握手以空白分隔，日志名以 id 命名）。
+`validate_shape` 只校验字段/引用关系，不要求项目目录存在（保存与 `/reload` 用它）；`validate_with` 把「目录是否存在」作为闭包注入（仅测试用），领域层不读文件系统，规则顺序和错误文案保持不变；项目 id 另校验不能含空白/控制字符或 `<>:"/\|?*`（终端握手以空白分隔，日志名以 id 命名）。
 
 ### application
 
 | 文件 | 内容 |
 | --- | --- |
-| `application/config.rs` | `ConfigStore` 端口（`read_text` / `parse` / `write`）；`load` / `save` / `validate` / `reload` / `default_path` |
+| `application/config.rs` | `ConfigStore` 端口（`read_text` / `parse` / `write`）；`load` / `save` / `reload` / `default_path` |
 | `application/projects.rs` | `ProcessControl` 端口（`start` / `stop` / `stop_all` / `snapshot`）；`resolve` / `up` / `down` / `status` |
 
 - `load`：`读取配置失败 <path>: <e>`、`解析配置失败 <path>: <e>`，随后调用 `validate_shape` 完整校验字段与引用关系（不要求项目目录存在，避免示例配置/离线盘阻断启动），最后写入 `source`。
-- `save`：先 `validate` 再落盘（顺序不可换）。
-- `reload`：重读 + 解析后调用 `validate` 完整校验（与保存同一套规则），失败则不替换内存配置；错误文案不含路径：`读取配置失败: <e>` / `解析配置失败: <e>`（含字段校验失败与 daemon 端口 0/65535）。
+- `save`：先 `validate_shape` 再落盘（顺序不可换）。
+- `reload`：重读 + 解析后调用 `validate_shape` 校验字段与引用关系（与保存同一套规则；不要求项目目录存在），失败则不替换内存配置；错误文案不含路径：`读取配置失败: <e>` / `解析配置失败: <e>`（含字段校验失败与 daemon 端口 0/65535）。
 - `resolve`：组名优先于项目 id/name，与旧 CLI 判定一致。
 - `up`：按配置顺序、组内第 2 项起 `sleep(delay_ms)`、单项失败不中断。
 - `down`：`All` → `stop_all`；`Group` → 收集真正停掉的 id；`Project` → 单个 bool。
@@ -69,7 +69,7 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 | `process.rs` | `Job(HANDLE)`（`KILL_ON_JOB_CLOSE`，Drop 关闭句柄）、`Hub`（256 KB 回放环 + 订阅者广播）、`Session`（`write` / `resize` / `subscribe`）、`Supervisor`（`procs`）、`start` / `stop` / `snapshot` / `stop_all` / `session`、日志 pump、wait 线程；`impl ProcessControl for Supervisor` |
 | `pty.rs` | 自写 ConPTY：`spawn(spec, before_resume)` 挂起创建→回调→恢复，返回 `(ConPty, 输出读端, 输入写端)`；`shell_cmdline`（`cmd.exe /s /k`）、`ConPty::{pid, resize, wait, close}` |
 | `http_client.rs` | `Client::new` / `call`(30s) / `call_timeout` / `health` / `ensure`（`DETACHED_PROCESS` 拉起 daemon，5s 内等 `/health`） |
-| `logs.rs` | `follow(path, follow)`：`GetStdHandle` + `WriteFile` 原样字节写控制台，300ms 轮询 |
+| `logs.rs` | `follow(path, follow)`：`GetStdHandle` + `WriteFile` 原样字节写控制台，300ms 轮询；`app_log` / `app_error` / `install_panic_hook` 写 `%LOCALAPPDATA%\zj\app.log`（UTC+8 时间戳，2 MB 轮转为 `app.log.1`） |
 | `ports.rs` | `occupied(port)`（`GetExtendedTcpTable` 查 IPv4 LISTEN 表，API 失败回退 connect 300ms）、`kill(port)`（netstat `-ano` 含 IPv4/IPv6 + taskkill `/T /F`） |
 | `zellij.rs` | 布局 KDL 生成、`layout_path`、会话列举/存在/改名/结束、`wt.exe` 打开会话、`enter` |
 
@@ -105,6 +105,7 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 | 终端回放与订阅者 | `Session.hub` | pump 写入、长连接订阅；回放与订阅同锁取，不丢不重；shell 退出时 close，订阅者随之断开 |
 | 远程终端画面 | GUI `Jz.terms` | 每项目一个，只是 daemon 输出的渲染副本；重连时丢弃重建 |
 | 控制面令牌 | `%LOCALAPPDATA%\zj\daemon-<port>.token` | daemon 启动时生成并写入；客户端每次请求读文件 |
+| 诊断日志 | `%LOCALAPPDATA%\zj\app.log` | GUI / daemon / cli 的错误与 panic（`install_panic_hook`），2 MB 轮转为 `app.log.1`；与受管项目日志分开 |
 | GUI 本地配置副本 | `Jz.cfg` | 保存成功后才更新；`/reload` 失败不回滚已落盘的文件 |
 | zellij 布局 | `%APPDATA%\Zellij\config\layouts\zj-<组>.kdl` | 由 CLI 在组启动成功后写 |
 

@@ -61,10 +61,13 @@ pub fn run() -> i32 {
     match cli.cmd {
         None => gui_start(),
         Some(Cmd::Daemon) => {
+            crate::infrastructure::logs::install_panic_hook("daemon");
             let cfg = load_or_exit(cli.config);
             let sup = crate::infrastructure::process::Supervisor::new();
             crate::interfaces::daemon::run(cfg, sup).map(|_| 0).unwrap_or_else(|e| {
-                eprintln!("daemon 启动失败: {e}");
+                let msg = format!("daemon 启动失败: {e}");
+                crate::infrastructure::logs::app_error("daemon", &msg);
+                eprintln!("{msg}");
                 1
             })
         }
@@ -113,16 +116,20 @@ pub fn run() -> i32 {
 /// 配置读取/解析失败退 2：这是 CLI 契约，由组合根统一映射，配置层不再自己 exit。
 fn load_or_exit(path: Option<PathBuf>) -> Config {
     application::config::load(&FileStore, path).unwrap_or_else(|e| {
+        crate::infrastructure::logs::app_error("cli", &e);
         eprintln!("{e}");
         std::process::exit(2)
     })
 }
 
 fn gui_start() -> i32 {
+    crate::infrastructure::logs::install_panic_hook("gui");
     crate::interfaces::gui::run()
         .map(|_| 0)
         .unwrap_or_else(|e| {
-            eprintln!("GUI 启动失败: {e}");
+            let msg = format!("GUI 启动失败: {e}");
+            crate::infrastructure::logs::app_error("gui", &msg);
+            eprintln!("{msg}");
             1
         })
 }

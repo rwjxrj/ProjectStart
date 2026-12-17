@@ -84,10 +84,12 @@ impl Jz {
         })();
 
         if let Err(e) = res {
+            crate::infrastructure::logs::app_error("gui", &e);
             self.form_err = e;
             return;
         }
         if let Err(e) = self.commit(next) {
+            crate::infrastructure::logs::app_error("gui", &e);
             self.form_err = e;
             return;
         }

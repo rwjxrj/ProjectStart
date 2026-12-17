@@ -22,21 +22,17 @@ pub fn load(store: &dyn ConfigStore, path: Option<std::path::PathBuf>) -> Result
     Ok(cfg)
 }
 
-/// 合并「完整校验 + 原子落盘」：顺序必须是先校验再备份再 rename。
+/// 合并「结构校验 + 原子落盘」：仅校验字段/id/端口/引用，允许已有项目目录失效（由启动或表单单独检查）。
 pub fn save(store: &dyn ConfigStore, cfg: &Config) -> Result<(), String> {
-    validate(cfg)?;
+    cfg.validate_shape()?;
     store.write(cfg)
 }
 
-pub fn validate(cfg: &Config) -> Result<(), String> {
-    cfg.validate_with(|d| Path::new(d).is_dir())
-}
-
-/// `/reload` 用例：重读并完整校验，失败时不替换内存配置。
+/// `/reload` 用例：重读并校验结构，失败时不替换内存配置。
 pub fn reload(store: &dyn ConfigStore, path: &Path) -> Result<(Config, usize), String> {
     let raw = store.read_text(path).map_err(|e| format!("读取配置失败: {e}"))?;
     let mut next = store.parse(&raw).map_err(|e| format!("解析配置失败: {e}"))?;
-    validate(&next).map_err(|e| format!("解析配置失败: {e}"))?;
+    next.validate_shape().map_err(|e| format!("解析配置失败: {e}"))?;
     next.source = path.to_path_buf();
     let n = next.project.len();
     Ok((next, n))
@@ -117,6 +113,33 @@ mod tests {
         let loaded = load(&FileStore, Some(path)).unwrap();
         assert_eq!(loaded.project.len(), 1);
         assert_eq!(loaded.project[0].id, "ok");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_and_reload_tolerate_missing_project_dirs() {
+        let dir = std::env::temp_dir().join(format!("zj-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projectstart.toml");
+        let cfg = Config {
+            daemon: Default::default(),
+            zellij: Default::default(),
+            project: vec![Project {
+                id: "stale".into(),
+                name: "旧项目".into(),
+                dir: dir.join("gone").display().to_string(),
+                cmd: "echo hi".into(),
+                port: None,
+                group: None,
+            }],
+            group: Vec::new(),
+            source: path.clone(),
+        };
+        super::save(&FileStore, &cfg).unwrap();
+        let (reloaded, n) = reload(&FileStore, &path).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(reloaded.project[0].name, "旧项目");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

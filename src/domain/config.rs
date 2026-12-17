@@ -82,6 +82,7 @@ impl Config {
 
     /// 纯规则校验：目录是否存在由调用方注入，domain 不碰文件系统。
     /// 校验顺序与错误文案是兼容契约，不要顺手调整。
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn validate_with(&self, dir_exists: impl Fn(&str) -> bool) -> Result<(), String> {
         self.validate_inner(Some(&dir_exists))
     }
@@ -105,7 +106,7 @@ impl Config {
                 return Err(format!("项目 id 重复: {}", p.id));
             }
             if let Some(check) = dir_exists && !check(&p.dir) {
-                return Err(format!("目录不存在: {}", p.dir));
+                return Err(format!("项目「{}」的目录不存在: {}", p.name, p.dir));
             }
             if p.id.trim().is_empty() {
                 return Err("项目 id 不能为空".into());
@@ -166,19 +167,25 @@ impl Config {
         self.project.iter().find(|p| p.id == key || p.name == key)
     }
 
-    pub fn log_dir() -> PathBuf {
+    fn data_dir() -> PathBuf {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        base.join("zj").join("logs")
+        base.join("zj")
+    }
+
+    pub fn log_dir() -> PathBuf {
+        Self::data_dir().join("logs")
     }
 
     /// 控制面令牌文件；端口区分同一用户下的多个 daemon
     pub fn token_file(port: u16) -> PathBuf {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        base.join("zj").join(format!("daemon-{port}.token"))
+        Self::data_dir().join(format!("daemon-{port}.token"))
+    }
+
+    /// GUI / daemon 自身的本地诊断日志（与受管项目日志分开）
+    pub fn app_log_file() -> PathBuf {
+        Self::data_dir().join("app.log")
     }
 
     /// 日志文件名：非法字符替换为 `_`，防止手动编辑的 id 通过 `..\` / 绝对路径写出日志目录
@@ -263,7 +270,9 @@ mod tests {
         assert!(c.validate_with(is_dir).unwrap_err().contains("daemon 端口"));
         c.daemon.port = 17891;
         c.project[0].dir = d.join("nope").display().to_string();
-        assert!(c.validate_with(is_dir).unwrap_err().contains("目录不存在"));
+        let dir_err = c.validate_with(is_dir).unwrap_err();
+        assert!(dir_err.contains("目录不存在"), "{dir_err}");
+        assert!(dir_err.contains("后端"), "{dir_err}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

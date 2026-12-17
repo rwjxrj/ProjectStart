@@ -14,7 +14,7 @@ Windows 上的本地项目启动器：常驻 daemon 用 Job Object 托管项目�
 | CLI | `clap 4.6.8`（derive） | `Cargo.toml` |
 | 配置/序列化 | `toml 1.2.1`、`serde 1.0.229`、`serde_json 1.0.154` | `Cargo.toml` |
 | 图标 | `image 0.25.10`（仅 png，解码窗口图标）；`winresource 0.1.34`（build，嵌入 exe 图标） | `Cargo.toml`、`build.rs` |
-| Win32 | `windows 0.62.2`，features：`Win32_Foundation`、`Win32_System_JobObjects`、`Win32_System_Threading`、`Win32_Security`、`Win32_Storage_FileSystem`、`Win32_System_Console`、`Win32_System_IO`、`Win32_Globalization`、`Win32_Graphics_Dwm`、`Win32_UI_WindowsAndMessaging`、`Win32_NetworkManagement_IpHelper` | `Cargo.toml` |
+| Win32 | `windows 0.62.2`，features：`Win32_Foundation`、`Win32_System_JobObjects`、`Win32_System_Threading`、`Win32_Security`、`Win32_Storage_FileSystem`、`Win32_System_Console`、`Win32_System_IO`、`Win32_System_Pipes`、`Win32_Globalization`、`Win32_Graphics_Dwm`、`Win32_UI_WindowsAndMessaging`、`Win32_NetworkManagement_IpHelper`、`Win32_Security_Cryptography` | `Cargo.toml` |
 | 外部依赖 | `zellij` 可执行文件（只用于「进会话」路径，路径写在配置 `zellij.binary`） | `infrastructure/zellij.rs`、`domain/config.rs` |
 | 工具链 | **仓库未锁定**（无 `rust-toolchain.toml`、无 `.cargo/config.toml`）；本机实测 1.95.0 + MSVC | 仓库根、构建记录 |
 
@@ -24,15 +24,15 @@ Windows 上的本地项目启动器：常驻 daemon 用 Job Object 托管项目�
 
 ```
 src/main.rs                     组合根：process::exit(interfaces::cli::run())，不做其它事
-src/domain/config.rs            配置模型、纯校验、查询、日志/令牌/布局路径约定
+src/domain/config.rs            配置模型、纯校验、查询、日志/令牌/诊断日志/布局路径约定
 src/domain/process.rs           启动/停止/状态领域类型（StartOutcome、UpTarget、DownRequest…）
-src/application/config.rs       ConfigStore 端口 + load/save/validate/reload/default_path
+src/application/config.rs       ConfigStore 端口 + load/save/reload/default_path（结构校验走 domain::config::Config::validate_shape）
 src/application/projects.rs     ProcessControl 端口 + resolve/up/down/status 编排
 src/infrastructure/config_store.rs  FileStore：TOML、临时文件、.bak、rename
 src/infrastructure/process.rs   Job Object、Supervisor、项目终端会话（Session：输入/调大小/回放+广播）、日志 pump、wait
 src/infrastructure/pty.rs       自写 ConPTY：挂起创建 → before_resume（进 Job）→ 恢复；resize/wait/close
 src/infrastructure/http_client.rs   Client、自动拉起 daemon
-src/infrastructure/logs.rs      logs -f：原始字节直写控制台句柄
+src/infrastructure/logs.rs      logs -f：原始字节直写控制台句柄；app.log 诊断日志与 panic hook（app_log/app_error/install_panic_hook）
 src/infrastructure/ports.rs     监听表探测端口占用（GetExtendedTcpTable，API 失败回退 connect）与 kill-port
 src/infrastructure/zellij.rs    KDL 布局、会话列举/改名/结束、wt.exe attach
 src/interfaces/cli.rs           clap 定义、子命令输出、退出码
@@ -56,9 +56,10 @@ build.rs                       把 assets/app.ico 嵌进 exe 资源
 assets/                        图标源文件：app.svg（细节版）、app-small.svg（16/24/32 简化版）、app.png（256）、app.ico（分级）
 tools/make_icon.py             图标生成：n=4 超椭圆（squircle）底板 + Chrome headless 分级光栅化
 vendor/egui_term               打补丁的终端组件（路径依赖，必须随仓库提交）
-projectstart.toml              配置源文件；运行时读 exe 同目录那份，改完要复制过去
-script/                        构建/维护脚本（`update.ps1`：停 daemon→build→部署→启动）
-tests/                         集成测试/测试辅助（`tests/*.rs` 为 cargo 集成测试；单元测试内联源文件）
+projectstart.toml              本地配置源文件（被 `.gitignore` 忽略）；运行时读 exe 同目录那份，改完要复制过去
+projectstart.example.toml      入库的示例配置模板
+script/                        构建/维护脚本（`update.ps1`：停 daemon→build→部署→启动；`bench.ps1`：只读性能基线）
+tests/                         只有 README（约定）；crate 仅 `src/main.rs` 无 lib 目标，写不了 `tests/*.rs` 集成测试，单测全部内联源文件
 AGENTS.md                      本文件：规则入口
 docs/architecture.md           详细模块职责、数据流、状态所有权、线程模型、unsafe、已知偏差
 prd.md                         本次三层架构迁移的计划与验收（历史决策，不是现状）
@@ -73,8 +74,9 @@ docs/audit-and-redesign.md     系统审计结果、已修复/未修复风险与
 | 配置备份 | 配置文件同目录 `projectstart.toml.bak` | `infrastructure/config_store.rs` `FileStore::write` |
 | zellij 布局 | `%APPDATA%\Zellij\config\layouts\zj-<组名>.kdl` | `infrastructure/zellij.rs` `layout_path()` |
 | 控制面令牌 | `%LOCALAPPDATA%\zj\daemon-<port>.token` | `domain/config.rs` `token_file()`、`interfaces/daemon.rs` |
+| 诊断日志 | `%LOCALAPPDATA%\zj\app.log`（GUI/daemon/cli 的 panic 与错误；写入前超 2 MB 轮转为 `app.log.1`，只留一代） | `domain/config.rs` `app_log_file`、`infrastructure/logs.rs` `app_log` / `install_panic_hook` |
 
-仓库里还留着旧 Go 版的实现与产物（`cmd/ internal/ web/ *.exe go.mod go.sum build*.cmd projects.json groups.json zj.ps1 codegraph.json`），已被 `.gitignore` 排除，**不属于当前实现**；`.snapshots/` 同样被忽略。
+根目录若出现旧 Go 版的实现与产物（`cmd/ internal/ web/ *.exe go.mod go.sum build*.cmd projects.json groups.json zj.ps1 codegraph.json`），已被 `.gitignore` 排除，**不属于当前实现**；`.snapshots/`、`projectstart.toml`、`prd.md`、`.comet/` 同样不入库（`projectstart.example.toml` 才是模板）。
 
 ## 3. 依赖规则（三层）
 
@@ -119,6 +121,7 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 11. **项目 id 与日志路径安全**：项目 id 不能含空白/控制字符或 Windows 非法文件名符 `<>:"/\|?*`（保存前校验）；`Config::log_file` 仍对非法字符替换为 `_` 并避开保留设备名，所有日志路径（含 Supervisor、CLI、GUI）都经它拼接，避免手改配置导致路径穿越。终端握手用空白分隔字段，id 含空白会连不上。
 12. **控制面只接受本机令牌**：daemon 启动生成随机令牌写 `%LOCALAPPDATA%\zj\daemon-<port>.token`，除 size/auth 拒绝外所有请求须带 `Authorization: Bearer <token>`；头 16 KiB、体 64 KiB、读写 5 秒。不要改成无鉴权或把令牌写进日志/仓库。
 13. **阶段化错误不伪装成功**：配置保存与 daemon reload 是两个可分别失败的步骤；reload 失败时文件已经写好了，错误必须说明是哪一步。
+14. **配置校验分两档**：加载 / 保存 / `/reload` 只做结构校验（`Config::validate_shape`：字段、id、重名、端口冲突、引用组），**不要求项目目录存在**；目录存在性只在 GUI 表单提交时检查（`interfaces/gui/actions.rs`）。`validate_with`（注入 dir_exists）仅测试使用。
 
 ## 6. 编码约定
 
@@ -133,7 +136,7 @@ infrastructure ──► application 定义的端口（ConfigStore、ProcessCont
 
 ## 7. 构建与验证
 
-- **一键更新（推荐）**：`.\script\update.ps1` 跑完「停 daemon → `cargo build --release` → 拷配置 → 启动 GUI」；只构建+部署不启动用 `.\script\update.ps1 -NoStart`。脚本自动按 `projectstart.toml` 的 `[daemon] port` 找 token 停 daemon。
+- **一键更新（推荐）**：`.\script\update.ps1` 跑完「停 daemon → `cargo build --release` → 部署（目标目录无配置才拷模板，已有则保留用户配置）→ 启动 GUI」；只构建+部署不启动用 `.\script\update.ps1 -NoStart`。脚本自动按 `projectstart.toml` 的 `[daemon] port` 找 token 停 daemon。
 
 ```powershell
 # 构建（vendored_curl 会走 openssl 源码构建）
@@ -141,9 +144,11 @@ $env:Path="D:\visual2022\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64;" + $env:Path
 $env:Path="<perl bin>;$env:LOCALAPPDATA\bin\NASM;" + $env:Path
 $env:PERL="<perl bin>\perl.exe"
 cargo build --release          # → target\release\projectstart.exe
-
-cargo test --release
+cargo clippy --release --all-targets --locked -- -D warnings
+cargo test --release --locked
 ```
+
+- CI（`.github/workflows/ci.yml`，windows-latest）就是 `cargo clippy --all-targets --locked -- -D warnings` + `cargo test --release --locked`；本地改完按同一口径过一遍。
 
 - MSVC 的 `link.exe` 必须排在 Git 自带的 `link.exe` 前面，否则链接会走错。
 - **构建/替换 exe 前先停 daemon**：`$t = Get-Content "$env:LOCALAPPDATA\zj\daemon-17891.token"; curl -H "Authorization: Bearer $t" -XPOST http://127.0.0.1:17891/shutdown` + `Get-Process projectstart | Stop-Process -Force`，否则 `target\release\projectstart.exe` 被占用（`os error 5`）。杀 daemon 会连带杀掉受管进程与终端命令。
